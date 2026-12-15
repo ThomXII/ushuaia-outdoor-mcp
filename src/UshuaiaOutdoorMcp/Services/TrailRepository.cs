@@ -8,9 +8,12 @@ public class TrailRepository
 {
     private readonly List<Trail> _trails;
 
-    public TrailRepository()
+    /// <summary>Catálogo real: Data/trails.json junto al ejecutable (es el constructor que usa DI).</summary>
+    public TrailRepository() : this(Path.Combine(AppContext.BaseDirectory, "Data", "trails.json")) { }
+
+    /// <summary>Catálogo desde otro archivo (los tests cargan un trails.json propio, no el real).</summary>
+    public TrailRepository(string path)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Data", "trails.json");
         var json = File.ReadAllText(path);
         _trails = JsonSerializer.Deserialize<List<Trail>>(json,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
