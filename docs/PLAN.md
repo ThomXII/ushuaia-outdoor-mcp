@@ -37,13 +37,13 @@
 
 ## Etapa 0 · Tarea tuya (antes de la Etapa 1) · ✅ HECHA
 
-> ✅ Hecha el 15/12/2026: la carpeta está en `C:\Users\thoma\source\repos\ushuaia-outdoor-mcp` y el repo existe en GitHub (`ThomXII/ushuaia-outdoor-mcp`, rama `main`).
+> ✅ Hecha el 15/12/2026: la carpeta está en `%USERPROFILE%\source\repos\ushuaia-outdoor-mcp` y el repo existe en GitHub (`ThomXII/ushuaia-outdoor-mcp`, rama `main`).
 
 1. **Cerrá Claude Desktop** (Quit, no solo cerrar la ventana): si no, el `.exe` queda bloqueado.
-2. Creá la carpeta `C:\Users\thoma\source\repos\ushuaia-outdoor-mcp`.
-3. Mové **el contenido de la carpeta interna** `C:\Users\thoma\Downloads\UshuaiaOutdoorMcp\UshuaiaOutdoorMcp\` a la carpeta nueva. Dejá afuera `bin`, `obj`, `publish` y `.vs`, que se regeneran. **No muevas** la carpeta `Claude outputs` (tiene tus CVs, no es parte del proyecto).
+2. Creá la carpeta `%USERPROFILE%\source\repos\ushuaia-outdoor-mcp`.
+3. Mové **el contenido de la carpeta interna** `%USERPROFILE%\Downloads\UshuaiaOutdoorMcp\UshuaiaOutdoorMcp\` a la carpeta nueva. Dejá afuera `bin`, `obj`, `publish` y `.vs`, que se regeneran. **No muevas** la carpeta `Claude outputs` (tiene tus CVs, no es parte del proyecto).
 4. En GitHub creá un repo **público** y **vacío** (sin README ni .gitignore) llamado `ushuaia-outdoor-mcp`.
-5. Abrí Claude Code en `C:\Users\thoma\source\repos\ushuaia-outdoor-mcp` y pegá el prompt de la Etapa 1.
+5. Abrí Claude Code en `%USERPROFILE%\source\repos\ushuaia-outdoor-mcp` y pegá el prompt de la Etapa 1.
 
 ---
 
@@ -68,7 +68,7 @@ Tareas:
 
 Criterios de aceptación:
 - La solución compila y los tests pasan desde la raíz con dotnet build / dotnet test.
-- No hay ninguna ruta con "C:\Users\thoma" en archivos versionados (verificalo con un grep).
+- No hay ninguna ruta con "C:\Users\<usuario>" en archivos versionados (verificalo con un grep).
 - bin/obj/publish/.vs no están en git.
 - El código está en GitHub, en main.
 
