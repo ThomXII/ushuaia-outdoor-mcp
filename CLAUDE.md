@@ -25,8 +25,9 @@ más un "semáforo" VERDE/AMARILLO/ROJO con la mejor ventana horaria para salir.
 - Compilar: `dotnet build`
 - Publicar: `dotnet publish -c Release -o publish`
 - Inspector (en PowerShell, no en la PM Console): `npx -y @modelcontextprotocol/inspector dotnet run --project .`
-- Probar desde Claude Code: este repo tiene `.mcp.json` que apunta al exe de `bin\Debug\net8.0`
-  (compilar antes; `/mcp` muestra el estado). Así podés llamar a las tools directamente.
+- Probar desde Claude Code: este repo tiene un `.mcp.json` portable (sin rutas absolutas):
+  `"command": "dotnet"`, `"args": ["run", "--project", "UshuaiaOutdoorMcp.csproj"]`.
+  Claude Code lo levanta con `dotnet run` desde la raíz del repo (`/mcp` muestra el estado). Así podés llamar a las tools directamente.
 
 ## Convenciones y gotchas
 - **stdout es el canal del protocolo MCP.** Nunca `Console.WriteLine`; logs solo a stderr (ya configurado).
@@ -39,11 +40,13 @@ más un "semáforo" VERDE/AMARILLO/ROJO con la mejor ventana horaria para salir.
 - Paquete: `ModelContextProtocol` 2.2.0 (+ `Microsoft.Extensions.Hosting`).
 - Si Claude Desktop tiene el servidor abierto, el exe queda bloqueado: cerrar Claude Desktop (Quit) antes de recompilar.
 
-## Estado (2026-10-02)
+## Estado (2026-12-15)
+- Ubicación definitiva: `C:\Users\<usuario>\source\repos\ushuaia-outdoor-mcp`, versionado con git y publicado como repo
+  público en https://github.com/ThomXII/ushuaia-outdoor-mcp (rama `main`, licencia MIT). Movido desde Downloads el 2026-12-15.
 - Las 5 tools verificadas con red real (Open-Meteo). Prompt `planificar_salida` agregado (`Prompts/OutingPrompts.cs`)
   y verificado con `prompts/list` / `prompts/get`.
 - Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`, backup en `claude_desktop_config.backup.json`)
-  apunta a `publish\UshuaiaOutdoorMcp.exe`; Claude Code (`.mcp.json`) apunta a `bin\Debug`. Así compilar en Debug
+  apunta a `publish\UshuaiaOutdoorMcp.exe`; Claude Code (`.mcp.json`) usa `dotnet run` (build Debug). Así compilar en Debug
   no choca con Desktop. Para que Desktop tome cambios: Quit → `dotnet publish -c Release -o publish` → abrir.
 - Mejora pendiente: `evaluar_salida` repite advertencias por hora ("91% prob…", "92% prob…"); agruparlas.
 
