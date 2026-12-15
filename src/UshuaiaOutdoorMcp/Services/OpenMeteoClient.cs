@@ -1,13 +1,26 @@
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
+using Polly;
+using Polly.Timeout;
 
 namespace UshuaiaOutdoor.Services;
 
 /// <summary>
 /// Cliente de Open-Meteo (https://open-meteo.com): API de clima gratuita y sin API key.
+/// Es un typed HttpClient (AddHttpClient en Program.cs): la BaseAddress, los reintentos y el
+/// timeout se configuran afuera, así en los tests se le pasa un HttpClient con un handler falso.
 /// </summary>
-public class OpenMeteoClient(HttpClient http)
+/// <remarks>
+/// Todo error de Open-Meteo (red, timeout, 429/5xx, JSON inválido) se traduce acá a una
+/// <see cref="WeatherServiceException"/> con un mensaje en español para el modelo, y el detalle
+/// técnico va al log (stderr). Es el único lugar que conoce los detalles HTTP, y así ninguna
+/// tool puede "olvidarse" de manejar el error.
+/// </remarks>
+public class OpenMeteoClient(HttpClient http, ILogger<OpenMeteoClient> logger)
 {
     private const string HourlyVars =
         "temperature_2m,apparent_temperature,precipitation_probability,precipitation," +
@@ -20,6 +33,7 @@ public class OpenMeteoClient(HttpClient http)
     /// <param name="elevationM">
     /// Si se indica, Open-Meteo ajusta el pronóstico a esa altura (útil para cumbres).
     /// </param>
+    /// <exception cref="WeatherServiceException">Open-Meteo no respondió o respondió algo inválido.</exception>
     public async Task<Forecast> GetForecastAsync(
         double lat, double lon, DateOnly from, DateOnly to, int? elevationM = null,
         CancellationToken ct = default)
@@ -32,10 +46,110 @@ public class OpenMeteoClient(HttpClient http)
             $"&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}" +
             (elevationM is int e ? $"&elevation={e}" : "");
 
-        var forecast = await http.GetFromJsonAsync<Forecast>(url, ct);
-        return forecast ?? throw new InvalidOperationException("Open-Meteo devolvió una respuesta vacía.");
+        try
+        {
+            using var response = await http.GetAsync(url, ct);
+            if (!response.IsSuccessStatusCode)
+                throw await FromStatusCodeAsync(response, url, ct);
+
+            var forecast = await response.Content.ReadFromJsonAsync<Forecast>(ct);
+            if (forecast?.Hourly?.Time is null || forecast.Daily?.Time is null)
+            {
+                logger.LogError("Open-Meteo devolvió un JSON sin los bloques hourly/daily. URL: {Url}", url);
+                throw WeatherServiceException.InvalidResponse();
+            }
+            return forecast;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Canceló el que llamó (por ejemplo, el cliente MCP mandó notifications/cancelled):
+            // no es un error del servicio, se deja propagar tal cual.
+            throw;
+        }
+        catch (WeatherServiceException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
+        {
+            // TaskCanceledException sin cancelación del llamador = timeout del HttpClient;
+            // TimeoutRejectedException = timeout de Polly (por intento o total).
+            logger.LogWarning(ex, "Timeout consultando Open-Meteo. URL: {Url}", url);
+            throw WeatherServiceException.Unavailable(ex);
+        }
+        catch (ExecutionRejectedException ex)
+        {
+            // Circuit breaker abierto u otro rechazo de la estrategia de resiliencia.
+            logger.LogWarning(ex, "La estrategia de resiliencia rechazó la llamada a Open-Meteo. URL: {Url}", url);
+            throw WeatherServiceException.Unavailable(ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogWarning(ex, "Error de red consultando Open-Meteo. URL: {Url}", url);
+            throw WeatherServiceException.Unavailable(ex);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // JsonException: JSON roto o con tipos inesperados. NotSupportedException: no vino JSON (p. ej. HTML de un proxy).
+            logger.LogError(ex, "Open-Meteo devolvió un JSON inválido. URL: {Url}", url);
+            throw WeatherServiceException.InvalidResponse(ex);
+        }
+    }
+
+    private async Task<WeatherServiceException> FromStatusCodeAsync(
+        HttpResponseMessage response, string url, CancellationToken ct)
+    {
+        var status = (int)response.StatusCode;
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (body.Length > 500) body = body[..500];
+        logger.LogWarning("Open-Meteo respondió HTTP {Status}. URL: {Url}. Cuerpo: {Body}", status, url, body);
+
+        return status switch
+        {
+            429 => WeatherServiceException.RateLimited(),
+            >= 500 => WeatherServiceException.Unavailable(),
+            // 400: Open-Meteo rechaza parámetros (coordenadas, fechas fuera de rango, etc.).
+            _ => WeatherServiceException.Rejected(status),
+        };
     }
 }
+
+/// <summary>
+/// Falla del servicio de clima, con un mensaje pensado para el modelo (en español y accionable).
+/// Hereda de <see cref="McpException"/> porque el SDK de MCP manda el Message de esas excepciones
+/// al cliente como resultado con isError = true (y <c>ToolErrorFilter</c> lo deja limpio, sin prefijo);
+/// cualquier otra excepción llega como un genérico "An error occurred invoking ...".
+/// El detalle técnico NO va en el mensaje: va al log.
+/// </summary>
+public class WeatherServiceException(WeatherErrorKind kind, string message, Exception? inner = null)
+    : McpException(message, inner)
+{
+    public WeatherErrorKind Kind { get; } = kind;
+
+    public static WeatherServiceException Unavailable(Exception? inner = null) => new(
+        WeatherErrorKind.Unavailable,
+        "El servicio de clima (Open-Meteo) no respondió. Probá de nuevo en unos minutos. " +
+        "Mientras tanto, listar_rutas y detalle_ruta siguen funcionando porque no dependen del clima.",
+        inner);
+
+    public static WeatherServiceException RateLimited() => new(
+        WeatherErrorKind.RateLimited,
+        "El servicio de clima (Open-Meteo) está limitando las consultas por exceso de pedidos. " +
+        "Esperá un par de minutos antes de volver a consultar y evitá pedir muchos pronósticos seguidos.");
+
+    public static WeatherServiceException InvalidResponse(Exception? inner = null) => new(
+        WeatherErrorKind.InvalidResponse,
+        "El servicio de clima (Open-Meteo) devolvió una respuesta que no se pudo interpretar. " +
+        "Probá de nuevo en unos minutos; si sigue pasando, avisale al usuario que el pronóstico no está disponible.",
+        inner);
+
+    public static WeatherServiceException Rejected(int status) => new(
+        WeatherErrorKind.Rejected,
+        $"El servicio de clima (Open-Meteo) rechazó la consulta (HTTP {status}). " +
+        "Revisá coordenadas, altura y fecha; reintentar con los mismos datos no va a funcionar.");
+}
+
+public enum WeatherErrorKind { Unavailable, RateLimited, InvalidResponse, Rejected }
 
 // ---- Modelos de la respuesta de Open-Meteo (arrays paralelos por variable) ----
 
