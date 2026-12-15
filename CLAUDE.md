@@ -14,12 +14,19 @@ más un "semáforo" VERDE/AMARILLO/ROJO con la mejor ventana horaria para salir.
 ## Estructura
 Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src/` y `/tests/`):
 - `src/UshuaiaOutdoorMcp/` → el servidor MCP (namespace raíz `UshuaiaOutdoor`)
-  - `Program.cs` → Host + DI + `AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly().WithPromptsFromAssembly()`
+  - `Program.cs` → Host + DI (`TimeProvider.System`, typed `HttpClient` con `AddStandardResilienceHandler`) +
+    `AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly().WithPromptsFromAssembly().WithRequestFilters(...)`
   - `Tools/TrailTools.cs` → `listar_rutas`, `detalle_ruta`
   - `Tools/WeatherTools.cs` → `pronostico_ruta`, `evaluar_salida`, `pronostico_por_hora`
+  - `Tools/ToolInput.cs` → validación de argumentos (ruta, fecha, dias, lat/lon, altura); tira `McpException` con mensaje claro
+  - `Tools/ToolErrorFilter.cs` → filtro de `tools/call`: `McpException` → resultado `isError = true` con el mensaje limpio
   - `Prompts/OutingPrompts.cs` → prompt `planificar_salida` (`[McpServerPromptType]`)
-  - `Services/OpenMeteoClient.cs` → cliente HTTP + modelos de respuesta (arrays paralelos por variable)
-  - `Services/ConditionsEvaluator.cs` → lógica del semáforo (umbrales de ráfagas, sensación térmica, lluvia, nieve; ventana deslizante dentro de las horas de luz)
+  - `Services/OpenMeteoClient.cs` → typed HttpClient + modelos de respuesta (arrays paralelos por variable). Traduce todo error de
+    Open-Meteo (red, timeout, 429/5xx, 4xx, JSON inválido) a `WeatherServiceException` (hereda de `McpException`) y loguea el detalle
+  - `Services/ConditionsEvaluator.cs` → lógica del semáforo (umbrales de ráfagas, sensación térmica, lluvia, nieve; ventana deslizante
+    dentro de las horas de luz). Cada hora guarda `Condition(Kind, Level, Value)` estructuradas
+  - `Services/WarningGrouper.cs` → agrupa las condiciones por tipo: "probabilidad de precipitación 74–100% (15:00–21:00)"
+  - `Services/UshuaiaTime.cs` → único lugar con la zona horaria (`America/Argentina/Ushuaia`) y `clock.GetTodayInUshuaia()`
   - `Services/TrailRepository.cs` → lee `Data/trails.json` desde `AppContext.BaseDirectory` (el csproj lo copia al output)
   - `Models/Trail.cs` → modelo de ruta
   - `Data/trails.json` → 6 rutas, **datos aproximados** (`approximate: true`) pendientes de verificar por Thomas
@@ -36,6 +43,8 @@ Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src
 - Inspector (en PowerShell, no en la PM Console): `npx -y @modelcontextprotocol/inspector dotnet run --project src/UshuaiaOutdoorMcp`
 - Smoke test sin Inspector: mandar por stdin `initialize`, `notifications/initialized`, `tools/list`, `prompts/list` (JSON-RPC, una línea
   por mensaje) a `dotnet run --project src/UshuaiaOutdoorMcp/UshuaiaOutdoorMcp.csproj` y leer stdout.
+- Simular Open-Meteo caído (sin tocar código): variable de entorno `OpenMeteo__BaseUrl=https://no-existe.invalid/` al lanzar el
+  servidor (pisa `OpenMeteo:BaseUrl`; default `https://api.open-meteo.com/`). Las tools de clima devuelven el mensaje claro con `isError`.
 - Probar desde Claude Code: `.mcp.json` es portable (sin rutas absolutas):
   `"command": "dotnet"`, `"args": ["run", "--project", "src/UshuaiaOutdoorMcp/UshuaiaOutdoorMcp.csproj"]` (ruta relativa a la raíz del repo).
   Sin `--no-build` a propósito: arranca unos segundos más lento, pero siempre corre el código actual (con `--no-build` correría el
@@ -48,38 +57,44 @@ Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src
   y `[Description]` en español. Los servicios registrados en DI se inyectan como parámetros del método;
   los parámetros con `[Description]` los completa el modelo. Devuelven `string` compacto (texto legible para el LLM).
 - Números en URLs con `CultureInfo.InvariantCulture` (la PC está en es-AR: coma decimal). Fechas `yyyy-MM-dd` con `TryParseExact`.
-- Zona horaria: Open-Meteo con `America/Argentina/Ushuaia`; en .NET se usa `Argentina Standard Time` en Windows.
-- Paquete: `ModelContextProtocol` 2.2.0 (+ `Microsoft.Extensions.Hosting`).
+- Zona horaria: `America/Argentina/Ushuaia` en todos lados (`UshuaiaTime`). .NET 8 en Windows acepta el id IANA vía ICU
+  (verificado: lo mapea a `Argentina Standard Time`), así que no hay condicional por SO.
+- Fechas: nunca `DateTime.Now`/`UtcNow`. Las tools reciben `TimeProvider clock` (inyectado) y usan `clock.GetTodayInUshuaia()`.
+- Errores en tools: errores esperables (input inválido, clima caído) → tirar `McpException` con mensaje en español que diga qué
+  hacer; `ToolErrorFilter` lo devuelve como `isError = true`. Cualquier otra excepción llega como el genérico del SDK (a propósito:
+  no filtra detalles internos). El detalle técnico va a stderr con `ILogger`.
+- Resiliencia Open-Meteo: 2 reintentos con backoff, 8 s por intento, **20 s total** (no subir: el modelo queda esperando).
+- Paquetes: `ModelContextProtocol` 2.2.0, `Microsoft.Extensions.Hosting` 8.0.1, `Microsoft.Extensions.Http.Resilience` 8.10.0.
 - Si Claude Desktop tiene el servidor abierto, el exe queda bloqueado: cerrar Claude Desktop (Quit) antes de recompilar.
 
 ## Estado (2026-12-15)
+- **Etapa 2 completa.** Errores de Open-Meteo con mensajes claros en español (`isError = true`) en las 3 tools de clima, verificado
+  con host inexistente, IP no ruteable (timeout total 20 s), y un servidor falso local devolviendo 503, 429, 400, JSON roto y HTML.
+  Typed HttpClient + resiliencia estándar. `TimeProvider` inyectado (sin `DateTime.Now` en Tools/Services). Advertencias de
+  `evaluar_salida` agrupadas por condición. Validación de inputs en todas las tools. `dotnet build` sin warnings, `dotnet test` en verde.
 - **Etapa 1 completa.** Layout `src/` + `tests/`, `.slnx` actualizado, `.mcp.json` portable, LICENSE MIT, `.gitignore` estándar.
-  `dotnet build` sin warnings, `dotnet test` en verde (1 smoke test), y el servidor responde `tools/list` (las 5 tools) y
-  `prompts/list` (`planificar_salida`) por stdio.
 - Repo público: https://github.com/ThomXII/ushuaia-outdoor-mcp (rama `main`). Ubicación local: `%USERPROFILE%\source\repos\ushuaia-outdoor-mcp`.
 - Ningún archivo de código/config versionado tiene rutas absolutas al usuario. Excepción conocida: `docs/PLAN.md` (archivo del
   orquestador, no se toca desde las etapas) menciona rutas de la PC de Thomas en la Etapa 0.
 - Las 5 tools verificadas con red real (Open-Meteo). Prompt `planificar_salida` verificado con `prompts/list` / `prompts/get`.
-- Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`) debe apuntar a `<repo>\publish\UshuaiaOutdoorMcp.exe`
-  (tarea manual de Thomas tras la Etapa 1; antes apuntaba a la carpeta vieja en Downloads). Claude Code (`.mcp.json`) usa
-  `dotnet run` (build Debug en `src/UshuaiaOutdoorMcp/bin`), así compilar en Debug no choca con Desktop.
+- Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`) debe apuntar a `<repo>\publish\UshuaiaOutdoorMcp.exe`.
+  Claude Code (`.mcp.json`) usa `dotnet run` (build Debug en `src/UshuaiaOutdoorMcp/bin`), así compilar en Debug no choca con Desktop.
   Para que Desktop tome cambios: Quit → `dotnet publish src/UshuaiaOutdoorMcp -c Release -o publish` → abrir.
-- Mejora pendiente: `evaluar_salida` repite advertencias por hora ("91% prob…", "92% prob…"); agruparlas.
 
 ## Roadmap por etapas
 Plan detallado en `docs/PLAN.md` (una ventana de Claude Code por etapa; cada etapa actualiza "Estado" y este roadmap).
 1. ✅ **Fundaciones**: repo git, layout `src/`+`tests/`, `.mcp.json` portable, LICENSE MIT, `.gitignore` (2026-12-15).
-2. ⏳ **Robustez**: manejo de errores de Open-Meteo (HttpRequestException, timeouts, 429/5xx, JSON inválido) con mensajes claros, y diseño testeable (sin red ni fechas reales).
+2. ✅ **Robustez**: manejo de errores de Open-Meteo (HttpRequestException, timeouts, 429/5xx, JSON inválido) con mensajes claros, y diseño testeable (sin red ni fechas reales) (2026-12-15).
 3. ⏳ **Tests + CI**: tests reales (xUnit) y GitHub Actions.
 4. ⏳ **Resources MCP**: ficha de ruta como *resource*.
 5. ⏳ **README + release**: README final (inglés + español), diagrama, release v1.0.0.
 
 ## Próximos pasos sugeridos
-1. ~~Verificar las tools de clima con datos reales.~~ Hecho.
-2. Manejo de errores: si Open-Meteo falla hoy el cliente ve un genérico "An error occurred invoking...".
-   Capturar `HttpRequestException`/timeout y devolver un mensaje claro.
-3. Thomas corrige `trails.json` con datos reales (distancias, desnivel, coordenadas) y agrega rutas.
-4. Sumar un MCP *resource* (ficha de ruta). El *prompt* "planificar salida" ya está.
+1. Thomas corrige `trails.json` con datos reales (distancias, desnivel, coordenadas) y agrega rutas.
+2. Sumar un MCP *resource* (ficha de ruta). El *prompt* "planificar salida" ya está.
+3. `evaluar_salida` para HOY puede proponer una ventana que ya pasó (no descarta las horas anteriores a "ahora").
+   Con `TimeProvider` ya inyectado es fácil: pasarle la hora actual a `ConditionsEvaluator.Evaluate`.
+4. `TrailRepository.Find` es sensible a acentos: "tempanos" no encuentra "Témpanos" (sí por id `laguna-tempanos`).
 5. Ideas: mareas del Canal Beagle, historial de salidas, importar GPX.
 
 ## Proyecto 5 (siguiente, para portfolio)
