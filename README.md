@@ -1,5 +1,7 @@
 # Ushuaia Outdoor MCP 🏔️
 
+[![CI](https://github.com/ThomXII/ushuaia-outdoor-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThomXII/ushuaia-outdoor-mcp/actions/workflows/ci.yml)
+
 Servidor MCP en C# / .NET que le da a Claude información para planificar salidas de **trekking, running y montañismo** en Ushuaia: un catálogo de rutas y un pronóstico ajustado a la altura de cada ruta, más un "semáforo" que recomienda el mejor horario para salir.
 
 Los datos del clima vienen de [Open-Meteo](https://open-meteo.com), que es gratis y no necesita API key.
@@ -41,7 +43,8 @@ Requisitos: .NET 8 SDK o superior.
 
 ```bash
 dotnet build
-dotnet test
+dotnet test                      # sin red: Open-Meteo y el reloj están fakeados
+./scripts/coverage.ps1           # cobertura por carpeta (coverlet, PowerShell)
 ```
 
 ### 1. Probarlo con MCP Inspector (recomendado al principio)
