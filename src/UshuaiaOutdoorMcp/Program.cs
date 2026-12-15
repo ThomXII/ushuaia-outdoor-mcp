@@ -33,7 +33,10 @@ builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 
 // Reloj inyectable: las tools nunca leen DateTime.Now (en los tests se reemplaza por FakeTimeProvider).
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<TrailRepository>();
+// Catálogo de rutas. Por defecto Data/trails.json junto al exe; Trails:Path (variable de entorno Trails__Path)
+// apunta a otro archivo, útil para probar el fail fast con un catálogo roto sin tocar el real.
+var trailsPath = builder.Configuration["Trails:Path"];
+builder.Services.AddSingleton(_ => string.IsNullOrWhiteSpace(trailsPath) ? new TrailRepository() : new TrailRepository(trailsPath));
 builder.Services.AddSingleton<ConditionsEvaluator>();
 
 // Servidor MCP: transporte stdio + todas las clases marcadas con [McpServerToolType] / [McpServerPromptType].
@@ -45,4 +48,23 @@ builder.Services
     .WithPromptsFromAssembly()
     .WithRequestFilters(filters => filters.AddCallToolFilter(ToolErrorFilter.Apply));
 
-await builder.Build().RunAsync();
+using var app = builder.Build();
+
+// Fail fast: DI crea los singletons recién cuando alguien los pide (o sea, en la primera tools/call).
+// Lo pedimos acá para validar trails.json ANTES de atender el protocolo: si está roto, el servidor no arranca
+// y el log (stderr) dice qué ruta y qué campo fallan, en vez de que cada tool falle después con un error genérico.
+try
+{
+    var trails = app.Services.GetRequiredService<TrailRepository>().GetAll();
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("UshuaiaOutdoor.Startup")
+        .LogInformation("Catálogo de rutas cargado: {Count} rutas.", trails.Count);
+}
+catch (TrailCatalogException ex)
+{
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("UshuaiaOutdoor.Startup")
+        .LogCritical("{Error}", ex.Message);
+    return 1; // al salir, `using var app` libera el host y eso vacía la cola del logger de consola
+}
+
+await app.RunAsync();
+return 0;

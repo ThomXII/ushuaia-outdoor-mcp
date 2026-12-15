@@ -1,3 +1,4 @@
+using UshuaiaOutdoor.Models;
 using UshuaiaOutdoor.Services;
 using UshuaiaOutdoorMcp.Tests.TestSupport;
 
@@ -23,7 +24,8 @@ public class TrailRepositoryTests
         var trail = _repo.Find("cerro-guanaco")!;
 
         trail.Name.ShouldBe("Cerro Guanaco");
-        trail.Type.ShouldBe("montanismo");
+        trail.Type.ShouldBe(TrailType.Montanismo);
+        trail.Difficulty.ShouldBe(TrailDifficulty.Alta);
         trail.MaxElevationM.ShouldBe(970);
         trail.DurationH.ShouldBe(6);
         trail.Lat.ShouldBe(-54.84);

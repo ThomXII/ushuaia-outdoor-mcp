@@ -1,0 +1,34 @@
+[
+  {
+    "id": "valle-roto",
+    "name": "Valle Roto",
+    "type": "ciclismo",
+    "zone": "Zona de prueba",
+    "distanceKm": 0,
+    "elevationGainM": 100,
+    "maxElevationM": 300,
+    "durationH": 2,
+    "difficulty": "Media",
+    "lat": -95,
+    "lon": -68.3,
+    "exposed": false,
+    "notes": "Catálogo inválido para los tests del fail fast.",
+    "approximate": false
+  },
+  {
+    "id": "VALLE-ROTO",
+    "name": "Cumbre Rota",
+    "type": "montanismo",
+    "zone": "Zona de prueba",
+    "distanceKm": 5,
+    "elevationGainM": 800,
+    "maxElevationM": -1,
+    "durationH": 5,
+    "difficulty": "Alta",
+    "lat": -54.8,
+    "lon": -68.3,
+    "exposed": true,
+    "notes": "",
+    "approximate": false
+  }
+]

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text;
 using ModelContextProtocol.Server;
+using UshuaiaOutdoor.Models;
 using UshuaiaOutdoor.Services;
 
 namespace UshuaiaOutdoor.Tools;
@@ -24,14 +25,14 @@ public static class TrailTools
         var trails = repo.GetAll(tipo);
         if (trails.Count == 0)
         {
-            var tipos = string.Join(", ", repo.GetAll().Select(t => t.Type).Distinct().Order());
+            var tipos = string.Join(", ", repo.GetAll().Select(t => t.Type.ToCode()).Distinct().Order());
             return $"No hay rutas del tipo '{tipo}'. Tipos disponibles: {tipos}. Dejá el filtro vacío para ver todas.";
         }
 
         var sb = new StringBuilder();
         foreach (var t in trails)
-            sb.AppendLine($"- [{t.Id}] {t.Name} ({t.Type}) · {t.Zone} · {t.DistanceKm} km · " +
-                          $"+{t.ElevationGainM} m · ~{t.DurationH} h · dificultad {t.Difficulty}" +
+            sb.AppendLine($"- [{t.Id}] {t.Name} ({t.Type.ToCode()}) · {t.Zone} · {t.DistanceKm} km · " +
+                          $"+{t.ElevationGainM} m · ~{t.DurationH} h · dificultad {t.Difficulty.ToLabel()}" +
                           (t.Exposed ? " · expuesta al viento" : ""));
         return sb.ToString();
     }
@@ -46,9 +47,9 @@ public static class TrailTools
 
         return $"""
             {t.Name} [{t.Id}]
-            Tipo: {t.Type} · Zona: {t.Zone}
+            Tipo: {t.Type.ToCode()} · Zona: {t.Zone}
             Distancia: {t.DistanceKm} km · Desnivel: +{t.ElevationGainM} m · Altura máx.: {t.MaxElevationM} m
-            Duración estimada: {t.DurationH} h · Dificultad: {t.Difficulty}
+            Duración estimada: {t.DurationH} h · Dificultad: {t.Difficulty.ToLabel()}
             Expuesta al viento: {(t.Exposed ? "sí" : "no")}
             Coordenadas: {t.Lat}, {t.Lon}
             Notas: {t.Notes}
