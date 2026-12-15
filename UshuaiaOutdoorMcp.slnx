@@ -1,3 +1,15 @@
 <Solution>
-  <Project Path="UshuaiaOutdoorMcp.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/UshuaiaOutdoorMcp/UshuaiaOutdoorMcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UshuaiaOutdoorMcp.Tests/UshuaiaOutdoorMcp.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".gitignore" />
+    <File Path=".mcp.json" />
+    <File Path="CLAUDE.md" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
 </Solution>

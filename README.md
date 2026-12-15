@@ -23,13 +23,16 @@ Ejemplos de preguntas:
 ## Estructura
 
 ```
-Program.cs                    → arma el host, registra servicios y el servidor MCP
-Tools/TrailTools.cs           → tools del catálogo de rutas
-Tools/WeatherTools.cs         → tools de clima y evaluación
-Services/OpenMeteoClient.cs   → cliente HTTP de Open-Meteo y modelos de la respuesta
-Services/ConditionsEvaluator.cs → lógica del semáforo (umbrales de viento, frío y lluvia)
-Services/TrailRepository.cs   → lee Data/trails.json
-Data/trails.json              → catálogo de rutas (editalo vos)
+src/UshuaiaOutdoorMcp/
+  Program.cs                      → arma el host, registra servicios y el servidor MCP
+  Tools/TrailTools.cs             → tools del catálogo de rutas
+  Tools/WeatherTools.cs           → tools de clima y evaluación
+  Prompts/OutingPrompts.cs        → prompt "planificar_salida"
+  Services/OpenMeteoClient.cs     → cliente HTTP de Open-Meteo y modelos de la respuesta
+  Services/ConditionsEvaluator.cs → lógica del semáforo (umbrales de viento, frío y lluvia)
+  Services/TrailRepository.cs     → lee Data/trails.json
+  Data/trails.json                → catálogo de rutas (editalo vos)
+tests/UshuaiaOutdoorMcp.Tests/    → tests xUnit
 ```
 
 ## Cómo correrlo
@@ -38,6 +41,7 @@ Requisitos: .NET 8 SDK o superior.
 
 ```bash
 dotnet build
+dotnet test
 ```
 
 ### 1. Probarlo con MCP Inspector (recomendado al principio)
@@ -45,15 +49,15 @@ dotnet build
 Es una interfaz web para llamar a las tools a mano y ver qué devuelven. Requiere Node.js.
 
 ```bash
-npx @modelcontextprotocol/inspector dotnet run --project .
+npx -y @modelcontextprotocol/inspector dotnet run --project src/UshuaiaOutdoorMcp
 ```
 
 ### 2. Conectarlo a Claude Desktop
 
-Primero publicá el ejecutable:
+Primero publicá el ejecutable (desde la raíz del repo; queda en `publish/`):
 
 ```bash
-dotnet publish -c Release -o publish
+dotnet publish src/UshuaiaOutdoorMcp -c Release -o publish
 ```
 
 Después, en Claude Desktop, andá a **Settings → Developer → Edit Config** y agregá el servidor al archivo `claude_desktop_config.json`:
@@ -62,7 +66,7 @@ Después, en Claude Desktop, andá a **Settings → Developer → Edit Config** 
 {
   "mcpServers": {
     "ushuaia-outdoor": {
-      "command": "C:\\ruta\\a\\UshuaiaOutdoorMcp\\publish\\UshuaiaOutdoorMcp.exe"
+      "command": "C:\\ruta\\a\\ushuaia-outdoor-mcp\\publish\\UshuaiaOutdoorMcp.exe"
     }
   }
 }

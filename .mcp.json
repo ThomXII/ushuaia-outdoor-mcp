@@ -3,7 +3,7 @@
     "ushuaia-outdoor": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["run", "--project", "UshuaiaOutdoorMcp.csproj"]
+      "args": ["run", "--project", "src/UshuaiaOutdoorMcp/UshuaiaOutdoorMcp.csproj"]
     }
   }
 }
