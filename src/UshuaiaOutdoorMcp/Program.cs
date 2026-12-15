@@ -16,6 +16,8 @@ builder.Services.AddSingleton(new HttpClient
     Timeout = TimeSpan.FromSeconds(15)
 });
 builder.Services.AddSingleton<OpenMeteoClient>();
+// Reloj inyectable: las tools nunca leen DateTime.Now (en los tests se reemplaza por FakeTimeProvider).
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TrailRepository>();
 builder.Services.AddSingleton<ConditionsEvaluator>();
 

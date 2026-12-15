@@ -9,8 +9,6 @@ namespace UshuaiaOutdoor.Services;
 /// </summary>
 public class OpenMeteoClient(HttpClient http)
 {
-    private const string TimeZone = "America/Argentina/Ushuaia";
-
     private const string HourlyVars =
         "temperature_2m,apparent_temperature,precipitation_probability,precipitation," +
         "snowfall,wind_speed_10m,wind_gusts_10m,weather_code";
@@ -30,7 +28,7 @@ public class OpenMeteoClient(HttpClient http)
         var url =
             $"v1/forecast?latitude={lat.ToString(inv)}&longitude={lon.ToString(inv)}" +
             $"&hourly={HourlyVars}&daily={DailyVars}" +
-            $"&timezone={Uri.EscapeDataString(TimeZone)}&wind_speed_unit=kmh" +
+            $"&timezone={Uri.EscapeDataString(UshuaiaTime.TimeZoneId)}&wind_speed_unit=kmh" +
             $"&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}" +
             (elevationM is int e ? $"&elevation={e}" : "");
 
