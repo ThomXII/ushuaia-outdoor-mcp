@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using UshuaiaOutdoor.Services;
-using UshuaiaOutdoor.Tools;
+using UshuaiaOutdoor;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -39,14 +39,11 @@ var trailsPath = builder.Configuration["Trails:Path"];
 builder.Services.AddSingleton(_ => string.IsNullOrWhiteSpace(trailsPath) ? new TrailRepository() : new TrailRepository(trailsPath));
 builder.Services.AddSingleton<ConditionsEvaluator>();
 
-// Servidor MCP: transporte stdio + todas las clases marcadas con [McpServerToolType] / [McpServerPromptType].
-// El filtro de tools/call convierte los errores "esperables" (McpException) en un resultado con isError = true.
+// Servidor MCP: transporte stdio + tools, prompts y resources (ver McpServerSetup).
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithToolsFromAssembly()
-    .WithPromptsFromAssembly()
-    .WithRequestFilters(filters => filters.AddCallToolFilter(ToolErrorFilter.Apply));
+    .WithUshuaiaOutdoorPrimitives();
 
 using var app = builder.Build();
 
