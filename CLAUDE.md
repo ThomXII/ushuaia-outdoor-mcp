@@ -27,17 +27,31 @@ Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src
     dentro de las horas de luz). Cada hora guarda `Condition(Kind, Level, Value)` estructuradas
   - `Services/WarningGrouper.cs` → agrupa las condiciones por tipo: "probabilidad de precipitación 74–100% (15:00–21:00)"
   - `Services/UshuaiaTime.cs` → único lugar con la zona horaria (`America/Argentina/Ushuaia`) y `clock.GetTodayInUshuaia()`
-  - `Services/TrailRepository.cs` → lee `Data/trails.json` desde `AppContext.BaseDirectory` (el csproj lo copia al output)
+  - `Services/TrailRepository.cs` → lee `Data/trails.json` desde `AppContext.BaseDirectory` (el csproj lo copia al output).
+    Constructor `TrailRepository(string path)` para que los tests carguen su propio catálogo (DI usa el sin parámetros)
   - `Models/Trail.cs` → modelo de ruta
   - `Data/trails.json` → 6 rutas, **datos aproximados** (`approximate: true`) pendientes de verificar por Thomas
-- `tests/UshuaiaOutdoorMcp.Tests/` → xUnit (v2) con `ProjectReference` a src. Por ahora solo `SmokeTests.cs` (test trivial de armado);
-  los tests reales llegan en la Etapa 3.
-- Raíz: `UshuaiaOutdoorMcp.slnx`, `CLAUDE.md`, `README.md`, `.gitignore` (template estándar de `dotnet new gitignore`),
+- `tests/UshuaiaOutdoorMcp.Tests/` → xUnit (v2) + Shouldly + FakeTimeProvider, con `ProjectReference` a src. 169 tests, **sin red ni fecha real**:
+  - `TestSupport/ForecastBuilder.cs` → arma un `Forecast` de un día ("calmo" por defecto) con `.At(14, gusts: 50)` / `.Between(6, 9, ...)`
+  - `TestSupport/FakeOpenMeteo.cs` → `HttpMessageHandler` en memoria (anota los requests; BaseAddress `.invalid`); `CreateClient()` da el
+    `OpenMeteoClient` real conectado a él. `ToolTestContext` junta catálogo de prueba + Open-Meteo falso + reloj fijo (2026-12-15 10:00 Ushuaia)
+  - `TestSupport/CultureScope.cs` → fuerza es-AR donde el texto tiene decimales (CI corre con otra cultura)
+  - `Fixtures/open-meteo-laguna-esmeralda-2026-12-15.json` (respuesta real guardada) y `Fixtures/trails.test.json` (4 rutas propias)
+  - `Services/` (umbrales, ventana deslizante, agrupamiento, repo, cliente HTTP, zona horaria), `Tools/` (las 5 tools, validación,
+    `ToolErrorFilter`), `Prompts/`
+- `.github/workflows/ci.yml` → CI en ubuntu-latest y windows-latest: restore, build Release con warnings como errores, tests (en Linux
+  dentro de un network namespace sin red: `unshare --net`), resumen de tests (GitHubActionsTestLogger), artefactos trx + cobertura,
+  y falla si `Services/` baja del 80 % de cobertura.
+- `scripts/coverage.ps1` → corre los tests con coverlet y muestra % de líneas por carpeta (`-MinServices 80` para exigir mínimo).
+- Raíz: `UshuaiaOutdoorMcp.slnx`, `CLAUDE.md`, `README.md` (con badge de CI), `.gitignore` (template estándar de `dotnet new gitignore`),
   `.mcp.json`, `LICENSE` (MIT, Thomas Williams 2026). `docs/PLAN.md`, `docs/plan-estado.md` y `.claude/` son del orquestador de etapas.
 
 ## Comandos (desde la raíz del repo)
 - Compilar: `dotnet build` (compila la solución: src + tests)
-- Tests: `dotnet test`
+- Tests: `dotnet test` (no sale a internet ni lee la fecha real; ~1 s)
+- Cobertura: `./scripts/coverage.ps1` (PowerShell 5.1 o 7; tabla por carpeta) o a mano
+  `dotnet test --collect:"XPlat Code Coverage"` → `TestResults/<guid>/coverage.cobertura.xml` (`TestResults/` está en `.gitignore`).
+- CI: https://github.com/ThomXII/ushuaia-outdoor-mcp/actions (`gh run list`, `gh run watch`)
 - Publicar (para Claude Desktop): `dotnet publish src/UshuaiaOutdoorMcp -c Release -o publish` → `publish\UshuaiaOutdoorMcp.exe`
   (`publish/` está en `.gitignore`).
 - Inspector (en PowerShell, no en la PM Console): `npx -y @modelcontextprotocol/inspector dotnet run --project src/UshuaiaOutdoorMcp`
@@ -65,9 +79,19 @@ Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src
   no filtra detalles internos). El detalle técnico va a stderr con `ILogger`.
 - Resiliencia Open-Meteo: 2 reintentos con backoff, 8 s por intento, **20 s total** (no subir: el modelo queda esperando).
 - Paquetes: `ModelContextProtocol` 2.2.0, `Microsoft.Extensions.Hosting` 8.0.1, `Microsoft.Extensions.Http.Resilience` 8.10.0.
+  Tests: xUnit 2.9.3, Shouldly 4.3.0 (licencia libre; FluentAssertions 8 pasó a licencia comercial), `Microsoft.Extensions.TimeProvider.Testing`
+  8.10.0, coverlet.collector, GitHubActionsTestLogger.
+- Tests: nombres en inglés que cuentan el comportamiento (`Gusts_turn_yellow_from_45_and_red_from_70_kmh_on_a_sheltered_trail`).
+  Nunca `new HttpClient()` sin `FakeOpenMeteo`, nunca `TimeProvider.System`, nunca el `Data/trails.json` real (salvo el test que
+  verifica que se copia al output). Si un texto tiene decimales, `using var _ = CultureScope.Argentina();`.
 - Si Claude Desktop tiene el servidor abierto, el exe queda bloqueado: cerrar Claude Desktop (Quit) antes de recompilar.
 
 ## Estado (2026-12-15)
+- **Etapa 3 completa.** 169 tests xUnit sin red (Open-Meteo fakeado con un `HttpMessageHandler`, reloj con `FakeTimeProvider`).
+  Cobertura de líneas: `Services/` 99,5–99,6 % (la única línea sin cubrir es el `_ =>` inalcanzable de `WarningGrouper.Describe`),
+  `Tools/` y `Prompts/` 100 %. CI en verde en Ubuntu y Windows; en Ubuntu los tests corren en un namespace sin red (el log muestra
+  `curl: Could not resolve host` antes de correrlos). Se verificó con mutaciones (cambiar umbrales, el desempate de ventanas, los 45 min
+  antes del amanecer, el aviso de atardecer) que los tests fallan. No hubo cambios de comportamiento.
 - **Etapa 2 completa.** Errores de Open-Meteo con mensajes claros en español (`isError = true`) en las 3 tools de clima, verificado
   con host inexistente, IP no ruteable (timeout total 20 s), y un servidor falso local devolviendo 503, 429, 400, JSON roto y HTML.
   Typed HttpClient + resiliencia estándar. `TimeProvider` inyectado (sin `DateTime.Now` en Tools/Services). Advertencias de
@@ -85,7 +109,7 @@ Layout de la solución (`UshuaiaOutdoorMcp.slnx` en la raíz, con carpetas `/src
 Plan detallado en `docs/PLAN.md` (una ventana de Claude Code por etapa; cada etapa actualiza "Estado" y este roadmap).
 1. ✅ **Fundaciones**: repo git, layout `src/`+`tests/`, `.mcp.json` portable, LICENSE MIT, `.gitignore` (2026-12-15).
 2. ✅ **Robustez**: manejo de errores de Open-Meteo (HttpRequestException, timeouts, 429/5xx, JSON inválido) con mensajes claros, y diseño testeable (sin red ni fechas reales) (2026-12-15).
-3. ⏳ **Tests + CI**: tests reales (xUnit) y GitHub Actions.
+3. ✅ **Tests + CI**: suite xUnit sin red, GitHub Actions en Ubuntu + Windows con badge y piso de cobertura 80 % en `Services/` (2026-12-15).
 4. ⏳ **Resources MCP**: ficha de ruta como *resource*.
 5. ⏳ **README + release**: README final (inglés + español), diagrama, release v1.0.0.
 
