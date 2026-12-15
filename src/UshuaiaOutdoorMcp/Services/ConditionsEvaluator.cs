@@ -5,7 +5,16 @@ namespace UshuaiaOutdoor.Services;
 
 public enum Level { Verde = 0, Amarillo = 1, Rojo = 2 }
 
-public record HourCheck(DateTime Time, Level Level, List<string> Reasons);
+/// <summary>Tipo de condición que puede bajar el semáforo de una hora.</summary>
+public enum ConditionKind { Gusts, ApparentTemperature, HeavyPrecipitation, PrecipitationProbability, Snowfall }
+
+/// <summary>
+/// Una condición adversa en una hora, con su valor (km/h, °C, mm/h, % o cm/h según <see cref="Kind"/>).
+/// Se guarda el dato crudo (no un texto armado) para poder agruparlo después: ver <see cref="WarningGrouper"/>.
+/// </summary>
+public record Condition(ConditionKind Kind, Level Level, double Value);
+
+public record HourCheck(DateTime Time, Level Level, List<Condition> Conditions);
 
 public record Evaluation(
     Level Overall,
@@ -31,28 +40,32 @@ public class ConditionsEvaluator
 
     public HourCheck CheckHour(HourlyData h, int i, Trail trail)
     {
-        var reasons = new List<string>();
+        var conditions = new List<Condition>();
         var level = Level.Verde;
-        void Raise(Level l, string why) { if (l > level) level = l; reasons.Add(why); }
+        void Raise(Level l, ConditionKind kind, double value)
+        {
+            if (l > level) level = l;
+            conditions.Add(new Condition(kind, l, value));
+        }
 
         var penalty = trail.Exposed ? ExposedPenalty : 0;
         var gust = h.WindGusts[i] ?? 0;
-        if (gust >= GustRed - penalty) Raise(Level.Rojo, $"ráfagas de {gust:0} km/h");
-        else if (gust >= GustYellow - penalty) Raise(Level.Amarillo, $"ráfagas de {gust:0} km/h");
+        if (gust >= GustRed - penalty) Raise(Level.Rojo, ConditionKind.Gusts, gust);
+        else if (gust >= GustYellow - penalty) Raise(Level.Amarillo, ConditionKind.Gusts, gust);
 
         var feels = h.ApparentTemperature[i] ?? 0;
-        if (feels <= ColdRed) Raise(Level.Rojo, $"sensación térmica {feels:0} °C");
-        else if (feels <= ColdYellow) Raise(Level.Amarillo, $"sensación térmica {feels:0} °C");
+        if (feels <= ColdRed) Raise(Level.Rojo, ConditionKind.ApparentTemperature, feels);
+        else if (feels <= ColdYellow) Raise(Level.Amarillo, ConditionKind.ApparentTemperature, feels);
 
         var rainMm = h.Precipitation[i] ?? 0;
         var rainProb = h.PrecipitationProbability[i] ?? 0;
-        if (rainMm >= RainMmRed) Raise(Level.Rojo, $"precipitación fuerte ({rainMm:0.0} mm/h)");
-        else if (rainProb >= RainProbYellow) Raise(Level.Amarillo, $"{rainProb}% prob. de precipitación");
+        if (rainMm >= RainMmRed) Raise(Level.Rojo, ConditionKind.HeavyPrecipitation, rainMm);
+        else if (rainProb >= RainProbYellow) Raise(Level.Amarillo, ConditionKind.PrecipitationProbability, rainProb);
 
         var snow = h.Snowfall[i] ?? 0;
-        if (snow >= SnowCmYellow) Raise(Level.Amarillo, $"nevada ({snow:0.0} cm/h)");
+        if (snow >= SnowCmYellow) Raise(Level.Amarillo, ConditionKind.Snowfall, snow);
 
-        return new HourCheck(ParseTime(h.Time[i]), level, reasons);
+        return new HourCheck(ParseTime(h.Time[i]), level, conditions);
     }
 
     /// <summary>
@@ -92,8 +105,8 @@ public class ConditionsEvaluator
         var overall = best.Max(h => h.Level);
         if (overall == Level.Rojo)
             warnings.Add("No hay una ventana segura para esta ruta en este día. Mejor elegir otra fecha o una ruta menos expuesta.");
-        foreach (var reason in best.SelectMany(h => h.Reasons).Distinct())
-            warnings.Add(reason);
+        // Una advertencia por tipo de condición (rango de valores + franjas horarias), no una por hora.
+        warnings.AddRange(WarningGrouper.Summarize(best));
 
         var end = best[^1].Time.AddHours(1);
         if (end > sunset.AddHours(-1))
