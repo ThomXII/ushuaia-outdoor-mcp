@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ushuaia-outdoor": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["run", "--project", "UshuaiaOutdoorMcp.csproj"]
+    }
+  }
+}
