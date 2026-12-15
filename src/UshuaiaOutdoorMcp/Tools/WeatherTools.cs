@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Text;
 using ModelContextProtocol.Server;
-using UshuaiaOutdoor.Models;
 using UshuaiaOutdoor.Services;
 
 namespace UshuaiaOutdoor.Tools;
@@ -20,10 +19,9 @@ public static class WeatherTools
         [Description("Cantidad de días a pronosticar, de 1 a 14. Por defecto 3.")] int dias = 3,
         CancellationToken ct = default)
     {
-        var t = repo.Find(ruta);
-        if (t is null) return $"No encontré la ruta '{ruta}'.";
+        var t = ToolInput.RequireTrail(repo, ruta);
+        ToolInput.RequireDays(dias);
 
-        dias = Math.Clamp(dias, 1, 14);
         var today = clock.GetTodayInUshuaia();
         var f = await meteo.GetForecastAsync(t.Lat, t.Lon, today, today.AddDays(dias - 1), t.MaxElevationM, ct);
         var d = f.Daily;
@@ -54,15 +52,8 @@ public static class WeatherTools
         [Description("Fecha en formato yyyy-MM-dd (hasta 14 días adelante). Vacío = hoy.")] string? fecha = null,
         CancellationToken ct = default)
     {
-        var t = repo.Find(ruta);
-        if (t is null) return $"No encontré la ruta '{ruta}'.";
-
-        var today = clock.GetTodayInUshuaia();
-        var date = today;
-        if (!string.IsNullOrWhiteSpace(fecha) && !DateOnly.TryParseExact(fecha.Trim(), "yyyy-MM-dd", out date))
-            return $"La fecha '{fecha}' no es válida. Usá el formato yyyy-MM-dd.";
-        if (date < today || date > today.AddDays(14))
-            return "Solo puedo evaluar fechas desde hoy hasta 14 días adelante.";
+        var t = ToolInput.RequireTrail(repo, ruta);
+        var date = ToolInput.ParseDate(fecha, clock.GetTodayInUshuaia());
 
         var f = await meteo.GetForecastAsync(t.Lat, t.Lon, date, date, t.MaxElevationM, ct);
         var ev = evaluator.Evaluate(f, t, date);
@@ -83,15 +74,15 @@ public static class WeatherTools
     public static async Task<string> HourlyForecast(
         OpenMeteoClient meteo,
         TimeProvider clock,
-        [Description("Latitud (Ushuaia ≈ -54.8)")] double lat,
-        [Description("Longitud (Ushuaia ≈ -68.3)")] double lon,
-        [Description("Altura en metros para ajustar el pronóstico. Opcional.")] int? altura = null,
-        [Description("Fecha yyyy-MM-dd. Vacío = hoy.")] string? fecha = null,
+        [Description("Latitud en grados decimales, entre -90 y 90 (Ushuaia ≈ -54.8).")] double lat,
+        [Description("Longitud en grados decimales, entre -180 y 180 (Ushuaia ≈ -68.3).")] double lon,
+        [Description("Altura en metros (entre -500 y 9000) para ajustar el pronóstico. Opcional: vacío = altura del terreno.")] int? altura = null,
+        [Description("Fecha yyyy-MM-dd, desde hoy hasta 14 días adelante. Vacío = hoy.")] string? fecha = null,
         CancellationToken ct = default)
     {
-        var date = clock.GetTodayInUshuaia();
-        if (!string.IsNullOrWhiteSpace(fecha) && !DateOnly.TryParseExact(fecha.Trim(), "yyyy-MM-dd", out date))
-            return $"La fecha '{fecha}' no es válida.";
+        ToolInput.RequireCoordinates(lat, lon);
+        ToolInput.RequireAltitude(altura);
+        var date = ToolInput.ParseDate(fecha, clock.GetTodayInUshuaia());
 
         var f = await meteo.GetForecastAsync(lat, lon, date, date, altura, ct);
         var h = f.Hourly;

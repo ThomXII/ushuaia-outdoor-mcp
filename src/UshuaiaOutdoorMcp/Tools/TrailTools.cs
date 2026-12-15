@@ -22,7 +22,11 @@ public static class TrailTools
         string? tipo = null)
     {
         var trails = repo.GetAll(tipo);
-        if (trails.Count == 0) return $"No hay rutas del tipo '{tipo}'.";
+        if (trails.Count == 0)
+        {
+            var tipos = string.Join(", ", repo.GetAll().Select(t => t.Type).Distinct().Order());
+            return $"No hay rutas del tipo '{tipo}'. Tipos disponibles: {tipos}. Dejá el filtro vacío para ver todas.";
+        }
 
         var sb = new StringBuilder();
         foreach (var t in trails)
@@ -38,8 +42,7 @@ public static class TrailTools
         TrailRepository repo,
         [Description("Id de la ruta (ej. 'laguna-esmeralda') o parte de su nombre.")] string ruta)
     {
-        var t = repo.Find(ruta);
-        if (t is null) return $"No encontré la ruta '{ruta}'. Usá listar_rutas para ver las disponibles.";
+        var t = ToolInput.RequireTrail(repo, ruta);
 
         return $"""
             {t.Name} [{t.Id}]
